@@ -33,7 +33,10 @@ async function request(endpoint, options = {}) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return await response.json();
   } catch (error) {
-    console.error(`API Error [${endpoint}]:`, error);
+    // Don't log auth-check failures as errors — they're expected when not logged in
+    if (!endpoint.includes('/logged/')) {
+      console.error(`API Error [${endpoint}]:`, error);
+    }
     throw error;
   }
 }
@@ -137,6 +140,33 @@ export const getSlackMessages = (channelId) =>
 /** Test if the backend is reachable (no auth required) */
 export const testBackendConnection = () =>
   request('/tests/1', { method: 'POST' });
+
+// ============================================================
+// AI PROCESSING — /ai endpoints (NLP pipeline)
+// ============================================================
+
+/**
+ * Send selected Jira issues to AI/NLP for requirements analysis
+ * @param {string} cloudID - The Atlassian cloud ID
+ * @param {string[]} issueKeys - Array of Jira issue keys (e.g., ["PROJ-1", "PROJ-2"])
+ */
+export const processIssuesWithAI = (cloudID, issueKeys) =>
+  request('/ai/issue-process', {
+    method: 'POST',
+    body: JSON.stringify({ cloudID, issueKeys }),
+  });
+
+/**
+ * Send selected Jira comments to AI/NLP for requirements analysis
+ * @param {string} cloudID - The Atlassian cloud ID
+ * @param {string} issueKey - The Jira issue key (e.g., "PROJ-123")
+ * @param {string[]} commentIds - Array of comment IDs
+ */
+export const processCommentsWithAI = (cloudID, issueKey, commentIds) =>
+  request('/ai/comment-process', {
+    method: 'POST',
+    body: JSON.stringify({ cloudID, issueKey, commentIds }),
+  });
 
 // ============================================================
 // UTILITY — API base getter for Settings page

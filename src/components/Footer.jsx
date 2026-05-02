@@ -19,10 +19,13 @@ export default function Footer() {
           </div>
           <div>
             <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              123 Anywhere St., Any City,
+              UPES, Bidholi Campus
             </p>
             <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
-              ST 12345, Any Country
+              Dehradun, Uttarakhand 248007
+            </p>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
+              India
             </p>
           </div>
           <div>

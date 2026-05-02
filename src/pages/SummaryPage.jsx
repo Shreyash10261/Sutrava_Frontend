@@ -1,27 +1,8 @@
 import { motion } from 'framer-motion';
-import { FileText, BarChart3, Network, AlertTriangle, Download, CheckCircle2, FileJson, FileSpreadsheet, Printer, Activity } from 'lucide-react';
-import DemoBanner from '../components/ui/DemoBanner';
-
-const insights = [
-  { label: 'Total Requirements', value: '15', icon: FileText, color: '#6366f1', change: '+3 new' },
-  { label: 'Avg Priority Score', value: '72.1', icon: BarChart3, color: '#f59e0b', change: '+4.2 pts' },
-  { label: 'Clusters Identified', value: '7', icon: Network, color: '#10b981', change: '2 merged' },
-  { label: 'Ambiguity Rate', value: '13%', icon: AlertTriangle, color: '#ef4444', change: '-5% improved' },
-];
-
-const timeline = [
-  { time: '2 min ago', text: 'Prioritization analysis completed', icon: CheckCircle2, color: '#10b981' },
-  { time: '5 min ago', text: 'Clustering identified 7 groups', icon: Network, color: '#6366f1' },
-  { time: '8 min ago', text: 'Classification finished — 2 ambiguous', icon: AlertTriangle, color: '#f59e0b' },
-  { time: '10 min ago', text: '15 requirements extracted', icon: FileText, color: '#3b82f6' },
-  { time: '12 min ago', text: 'Document uploaded: SRS_v2.1.pdf', icon: Activity, color: '#8b5cf6' },
-];
-
-const breakdownData = [
-  { label: 'Functional', count: 8, pct: 53, color: '#3b82f6' },
-  { label: 'Non-Functional', count: 5, pct: 33, color: '#8b5cf6' },
-  { label: 'Ambiguous', count: 2, pct: 14, color: '#f59e0b' },
-];
+import { FileText, BarChart3, Network, AlertTriangle, Download, FileJson, FileSpreadsheet, Printer, Sparkles } from 'lucide-react';
+import { useResults } from '../context/ResultsContext';
+import { ListSkeleton } from '../components/ui/LoadingSkeleton';
+import EmptyState from '../components/ui/EmptyState';
 
 const exportFormats = [
   { label: 'PDF Report', icon: Printer, desc: 'Formatted document with charts' },
@@ -30,11 +11,90 @@ const exportFormats = [
 ];
 
 export default function SummaryPage() {
-  const handleExport = (format) => alert(`Export as ${format} — backend integration placeholder`);
+  const { summaryStats, classificationGroups, hasResults, isLoading, error, rawResponse } = useResults();
+
+  const handleExport = (format) => {
+    if (format === 'JSON Export' && rawResponse) {
+      const blob = new Blob([JSON.stringify(rawResponse, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'requirements_analysis.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    } else {
+      alert(`Export as ${format} — coming soon`);
+    }
+  };
+
+  // Loading state
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="heading-lg">Summary Report</h1>
+          <p className="text-sm mt-2" style={{ color: 'var(--text-secondary)' }}>Loading summary…</p>
+        </div>
+        <div className="grid grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="card"><ListSkeleton count={2} /></div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // Error state
+  if (error) {
+    return (
+      <div className="space-y-6">
+        <div><h1 className="heading-lg">Summary Report</h1></div>
+        <EmptyState icon={FileText} title="Summary Failed" description={error} iconBg="#fef2f2" iconColor="#ef4444" />
+      </div>
+    );
+  }
+
+  // Empty state
+  if (!hasResults || !summaryStats) {
+    return (
+      <div className="space-y-6">
+        <div><h1 className="heading-lg">Summary Report</h1></div>
+        <EmptyState
+          icon={Sparkles}
+          title="No analysis data yet"
+          description="Run AI analysis on Jira issues or comments to see the summary report."
+          iconBg="linear-gradient(135deg, #c8b4ff, #f5c8d8)"
+          iconColor="#ffffff"
+        />
+      </div>
+    );
+  }
+
+  const insights = [
+    { label: 'Total Requirements', value: String(summaryStats.totalRequirements), icon: FileText, color: '#6366f1' },
+    { label: 'Avg Priority Score', value: summaryStats.avgPriorityScore, icon: BarChart3, color: '#f59e0b' },
+    { label: 'Clusters Identified', value: String(summaryStats.totalClusters), icon: Network, color: '#10b981' },
+    { label: 'Ambiguity Rate', value: `${summaryStats.ambiguityRate}%`, icon: AlertTriangle, color: '#ef4444' },
+  ];
+
+  const breakdownData = [
+    { label: 'Functional', count: summaryStats.functional, pct: summaryStats.totalRequirements > 0 ? Math.round((summaryStats.functional / summaryStats.totalRequirements) * 100) : 0, color: '#3b82f6' },
+    { label: 'Non-Functional', count: summaryStats.nonFunctional, pct: summaryStats.totalRequirements > 0 ? Math.round((summaryStats.nonFunctional / summaryStats.totalRequirements) * 100) : 0, color: '#8b5cf6' },
+    { label: 'Ambiguous', count: summaryStats.ambiguous, pct: summaryStats.totalRequirements > 0 ? Math.round((summaryStats.ambiguous / summaryStats.totalRequirements) * 100) : 0, color: '#f59e0b' },
+  ];
+
+  // Generate activity from actual data
+  const generatedAt = rawResponse?.metadata?.generated_at;
+  const timeline = [
+    { text: `${summaryStats.totalRequirements} requirements analyzed`, icon: FileText, color: '#3b82f6' },
+    { text: `${summaryStats.totalClusters} clusters identified`, icon: Network, color: '#6366f1' },
+    { text: `${summaryStats.functional} functional, ${summaryStats.nonFunctional} non-functional classified`, icon: BarChart3, color: '#f59e0b' },
+    ...(summaryStats.ambiguous > 0 ? [{ text: `${summaryStats.ambiguous} ambiguous requirement(s) flagged`, icon: AlertTriangle, color: '#ef4444' }] : []),
+    ...(generatedAt ? [{ text: `Analysis generated at ${new Date(generatedAt).toLocaleString()}`, icon: FileText, color: '#8b5cf6' }] : []),
+  ];
 
   return (
     <div className="space-y-6">
-      <DemoBanner />
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
         <h1 className="heading-lg">Summary Report</h1>
         <p className="text-sm mt-2" style={{ color: 'var(--text-secondary)' }}>Complete overview of your requirements analysis</p>
@@ -49,7 +109,6 @@ export default function SummaryPage() {
                 <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: `${item.color}12` }}>
                   <Icon size={20} style={{ color: item.color }} />
                 </div>
-                <span className="text-xs font-medium px-2 py-0.5 rounded-full" style={{ background: `${item.color}10`, color: item.color }}>{item.change}</span>
               </div>
               <p className="text-2xl font-bold mt-2">{item.value}</p>
               <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>{item.label}</p>
@@ -82,7 +141,7 @@ export default function SummaryPage() {
         </motion.div>
 
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="card">
-          <h3 className="text-sm font-semibold mb-4">Recent Activity</h3>
+          <h3 className="text-sm font-semibold mb-4">Analysis Summary</h3>
           <div className="space-y-3">
             {timeline.map((item, i) => {
               const Icon = item.icon;
@@ -93,7 +152,6 @@ export default function SummaryPage() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs leading-relaxed">{item.text}</p>
-                    <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{item.time}</p>
                   </div>
                 </motion.div>
               );

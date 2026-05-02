@@ -1,6 +1,7 @@
 import { Routes, Route, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AuthProvider } from './context/AuthContext';
+import { ResultsProvider } from './context/ResultsContext';
 import Navbar from './components/Navbar';
 import HeroSection from './components/HeroSection';
 import BenefitsSection from './components/BenefitsSection';
@@ -112,6 +113,7 @@ export default function App() {
 
   return (
     <AuthProvider>
+      <ResultsProvider>
       <div className="w-full min-h-screen" style={{ background: 'var(--bg-primary)' }}>
         <Navbar />
 
@@ -171,6 +173,7 @@ export default function App() {
           </AnimatePresence>
         </div>
       </div>
+      </ResultsProvider>
     </AuthProvider>
   );
 }

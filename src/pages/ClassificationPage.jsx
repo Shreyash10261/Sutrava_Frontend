@@ -1,55 +1,109 @@
+import { useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, TrendingUp, HelpCircle, Tag } from 'lucide-react';
-import DemoBanner from '../components/ui/DemoBanner';
+import { CheckCircle2, TrendingUp, HelpCircle, Tag, Sparkles } from 'lucide-react';
+import { useResults } from '../context/ResultsContext';
+import { ListSkeleton } from '../components/ui/LoadingSkeleton';
+import EmptyState from '../components/ui/EmptyState';
 
-const classificationData = {
+const categoryConfig = {
   Functional: {
     color: '#3b82f6',
     bgLight: '#eff6ff',
     borderLight: '#dbeafe',
     icon: CheckCircle2,
-    items: [
-      { id: 'REQ-001', text: 'Authenticate users via OAuth 2.0', confidence: 0.96 },
-      { id: 'REQ-004', text: 'Export reports in PDF and CSV formats', confidence: 0.89 },
-      { id: 'REQ-006', text: 'Display real-time analytics on dashboard', confidence: 0.85 },
-      { id: 'REQ-008', text: 'Manage user roles and permissions', confidence: 0.91 },
-      { id: 'REQ-010', text: 'Push real-time notifications via WebSocket', confidence: 0.93 },
-      { id: 'REQ-011', text: 'Integrate requirements traceability matrix', confidence: 0.82 },
-      { id: 'REQ-015', text: 'Multi-language support (EN, HI, FR)', confidence: 0.87 },
-    ],
   },
   'Non-Functional': {
     color: '#8b5cf6',
     bgLight: '#f5f3ff',
     borderLight: '#ede9fe',
     icon: TrendingUp,
-    items: [
-      { id: 'REQ-002', text: 'Response time ≤ 200ms for 95th percentile', confidence: 0.92 },
-      { id: 'REQ-003', text: 'AES-256 encryption for data at rest', confidence: 0.98 },
-      { id: 'REQ-005', text: 'Support 10,000 concurrent users', confidence: 0.94 },
-      { id: 'REQ-007', text: 'Comply with GDPR standards', confidence: 0.97 },
-      { id: 'REQ-009', text: 'Responsive interface for screens ≥ 1024px', confidence: 0.88 },
-      { id: 'REQ-012', text: 'Automated backups every 6 hours', confidence: 0.90 },
-    ],
   },
   Ambiguous: {
     color: '#f59e0b',
     bgLight: '#fffbeb',
     borderLight: '#fef3c7',
     icon: HelpCircle,
-    items: [
-      { id: 'REQ-013', text: 'Users might need collaborative annotations', confidence: 0.61 },
-      { id: 'REQ-014', text: 'Good performance under load', confidence: 0.55 },
-    ],
   },
 };
 
-const totalCount = Object.values(classificationData).reduce((s, c) => s + c.items.length, 0);
-
 export default function ClassificationPage() {
+  const { classificationGroups, hasResults, isLoading, error, allRequirements } = useResults();
+
+  const classificationData = useMemo(() => {
+    const data = {};
+    Object.entries(classificationGroups).forEach(([type, reqs]) => {
+      if (reqs.length > 0 || type !== 'Ambiguous') {
+        data[type] = {
+          ...categoryConfig[type],
+          items: reqs.map((r) => ({
+            id: r.id,
+            text: r.text,
+            confidence: r.confidence,
+          })),
+        };
+      }
+    });
+    // Only include Ambiguous if there are any
+    if (classificationGroups.Ambiguous?.length > 0 && !data.Ambiguous) {
+      data.Ambiguous = {
+        ...categoryConfig.Ambiguous,
+        items: classificationGroups.Ambiguous.map((r) => ({
+          id: r.id,
+          text: r.text,
+          confidence: r.confidence,
+        })),
+      };
+    }
+    return data;
+  }, [classificationGroups]);
+
+  const totalCount = allRequirements.length;
+
+  // Loading state
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="heading-lg">Classification Results</h1>
+          <p className="text-sm mt-2" style={{ color: 'var(--text-secondary)' }}>Loading classification data…</p>
+        </div>
+        <div className="grid grid-cols-3 gap-4">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="card"><ListSkeleton count={3} /></div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // Error state
+  if (error) {
+    return (
+      <div className="space-y-6">
+        <div><h1 className="heading-lg">Classification Results</h1></div>
+        <EmptyState icon={Tag} title="Classification Failed" description={error} iconBg="#fef2f2" iconColor="#ef4444" />
+      </div>
+    );
+  }
+
+  // Empty state
+  if (!hasResults) {
+    return (
+      <div className="space-y-6">
+        <div><h1 className="heading-lg">Classification Results</h1></div>
+        <EmptyState
+          icon={Sparkles}
+          title="No classification data yet"
+          description="Run AI analysis on Jira issues or comments to see requirement classification."
+          iconBg="linear-gradient(135deg, #c8b4ff, #f5c8d8)"
+          iconColor="#ffffff"
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      <DemoBanner />
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
         <h1 className="heading-lg">Classification Results</h1>
         <p className="text-sm mt-2" style={{ color: 'var(--text-secondary)' }}>
@@ -61,7 +115,7 @@ export default function ClassificationPage() {
       <div className="grid grid-cols-3 gap-4">
         {Object.entries(classificationData).map(([label, data], i) => {
           const Icon = data.icon;
-          const pct = ((data.items.length / totalCount) * 100).toFixed(0);
+          const pct = totalCount > 0 ? ((data.items.length / totalCount) * 100).toFixed(0) : 0;
           return (
             <motion.div
               key={label}
@@ -115,8 +169,8 @@ export default function ClassificationPage() {
               </span>
             </div>
             <div className="divide-y" style={{ borderColor: 'var(--border-light)' }}>
-              {data.items.map((item) => (
-                <div key={item.id} className="px-5 py-3 flex items-center gap-4 hover:bg-gray-50 transition-colors">
+              {data.items.map((item, idx) => (
+                <div key={`${item.id}-${idx}`} className="px-5 py-3 flex items-center gap-4 hover:bg-gray-50 transition-colors">
                   <span className="font-mono text-xs font-semibold w-20 shrink-0" style={{ color: 'var(--text-primary)' }}>{item.id}</span>
                   <p className="text-sm flex-1" style={{ color: 'var(--text-primary)' }}>{item.text}</p>
                   <div className="flex items-center gap-2 shrink-0">
