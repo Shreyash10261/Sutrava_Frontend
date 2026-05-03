@@ -55,7 +55,7 @@ export const getLoginUrl = getAtlassianLoginUrl;
 export const getSlackLoginUrl = () => `${API_BASE}/oauth2/authorization/slack`;
 
 /** Fetch the currently logged-in user (session-based, from /logged/user) */
-export const getLoggedUser = () => request('/logged/user');
+export const getLoggedUser = () => request('/user/logged');
 
 /** Logout — Spring Security default logout endpoint */
 export const logout = () =>
