@@ -32,7 +32,7 @@ export default function ClassificationPage() {
   const classificationData = useMemo(() => {
     const data = {};
     Object.entries(classificationGroups).forEach(([type, reqs]) => {
-      if (reqs.length > 0 || type !== 'Ambiguous') {
+      if (reqs.length > 0) {
         data[type] = {
           ...categoryConfig[type],
           items: reqs.map((r) => ({
@@ -43,17 +43,6 @@ export default function ClassificationPage() {
         };
       }
     });
-    // Only include Ambiguous if there are any
-    if (classificationGroups.Ambiguous?.length > 0 && !data.Ambiguous) {
-      data.Ambiguous = {
-        ...categoryConfig.Ambiguous,
-        items: classificationGroups.Ambiguous.map((r) => ({
-          id: r.id,
-          text: r.text,
-          confidence: r.confidence,
-        })),
-      };
-    }
     return data;
   }, [classificationGroups]);
 
@@ -97,6 +86,21 @@ export default function ClassificationPage() {
           description="Run AI analysis on Jira issues or comments to see requirement classification."
           iconBg="linear-gradient(135deg, #c8b4ff, #f5c8d8)"
           iconColor="#ffffff"
+        />
+      </div>
+    );
+  }
+
+  if (totalCount === 0 || Object.keys(classificationData).length === 0) {
+    return (
+      <div className="space-y-6">
+        <div><h1 className="heading-lg">Classification Results</h1></div>
+        <EmptyState
+          icon={Tag}
+          title="Classification data unavailable"
+          description="AI response was parsed, but no classifiable requirements were found."
+          iconBg="#fff7ed"
+          iconColor="#f97316"
         />
       </div>
     );

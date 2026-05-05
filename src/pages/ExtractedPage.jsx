@@ -201,7 +201,7 @@ export default function ExtractedPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((req, idx) => (
+              {filtered.length > 0 ? filtered.map((req, idx) => (
                 <motion.tr
                   key={`${req.id}-${idx}`}
                   initial={{ opacity: 0 }}
@@ -242,7 +242,13 @@ export default function ExtractedPage() {
                     </div>
                   </td>
                 </motion.tr>
-              ))}
+              )) : (
+                <tr>
+                  <td colSpan={6} className="text-center text-sm py-8" style={{ color: 'var(--text-muted)' }}>
+                    No requirements match current filters. Try clearing search or filters.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

@@ -1,6 +1,97 @@
 import { createContext, useContext, useState, useCallback, useMemo } from 'react';
+import { getResponseGroups, parseAndNormalizeResponse } from '../utils/resultsParser';
 
 const ResultsContext = createContext(null);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Normalization Layer
+// Handles ALL known JSON response formats from the NLP pipeline:
+//   Format A: { clusters: [...] }                 (jsonformatter.txt, (1), (2))
+//   Format B: { requirement_groups: [...] }       (legacy output format)
+//   Format C: raw array [...]                     (edge case)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Normalize a single requirement object to a unified shape.
+ * Handles missing fields, different entity formats, and nested priority data.
+ */
+function normalizeRequirement(req, group, groupIndex) {
+  if (!req) return null;
+
+  // Resolve the final priority — check semantic_correction → final_arbitration → direct
+  const finalPriority =
+    req?.final_arbitration?.final_priority ||
+    req?.semantic_correction?.final_priority ||
+    req?.priority ||
+    group?.cluster_priority ||
+    group?.priority ||
+    'LOW';
+
+  // Resolve the priority score
+  const priorityScore =
+    req?.priority_score ??
+    group?.cluster_priority_score ??
+    0;
+
+  // Collect priority reasons from all available sources
+  const priorityReasons = [
+    ...(req?.priority_reasons || []),
+    ...(req?.semantic_correction?.reason || []),
+    ...(req?.final_arbitration?.reason || []),
+  ].filter(Boolean);
+
+  // Resolve requirement type from structured data or direct field
+  const requirementType =
+    req?.structured?.requirement_type ||
+    req?.requirement_type ||
+    'functional';
+
+  // Normalize entity data — API returns either:
+  //   { entities: [{ text, label }] }  (array of entity objects)
+  //   { entities: { actors: [], features: [], ... } }  (grouped object — legacy)
+  const entitiesArray = Array.isArray(req?.entities) ? req.entities : [];
+  const groupedEntities = req?.grouped || {};
+
+  // Build a unified entities object from either format
+  const features = groupedEntities.FEATURE || entitiesArray.filter(e => e?.label === 'FEATURE').map(e => e.text) || [];
+  const actors = groupedEntities.ACTOR || entitiesArray.filter(e => e?.label === 'ACTOR').map(e => e.text) || [];
+  const actions = groupedEntities.ACTION || entitiesArray.filter(e => e?.label === 'ACTION').map(e => e.text) || [];
+  const qualityAttrs = groupedEntities.QUALITY_ATTRIBUTE || entitiesArray.filter(e => e?.label === 'QUALITY_ATTRIBUTE').map(e => e.text) || [];
+  const constraints = groupedEntities.CONSTRAINT || entitiesArray.filter(e => e?.label === 'CONSTRAINT').map(e => e.text) || [];
+  const priorityIndicators = groupedEntities.PRIORITY_INDICATOR || entitiesArray.filter(e => e?.label === 'PRIORITY_INDICATOR').map(e => e.text) || [];
+
+  // Map priority string to UI-friendly format
+  const priorityMap = { HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low', CRITICAL: 'Critical' };
+  const displayPriority = priorityMap[finalPriority?.toUpperCase()] || finalPriority || 'Low';
+
+  // Generate a group ID — prefer existing, fallback to index-based
+  const groupId = group?.group_id || `REQ-${String(groupIndex + 1).padStart(3, '0')}`;
+
+  return {
+    id: groupId,
+    text: req?.sentence || req?.text || 'No requirement text available',
+    type: requirementType === 'functional' ? 'Functional' :
+          requirementType === 'non-functional' ? 'Non-Functional' : 'Ambiguous',
+    priority: displayPriority,
+    source: group?.cluster_name || group?.group_name || `Cluster ${groupIndex + 1}`,
+    confidence: req?.confidence ?? 0,
+    priorityScore: priorityScore,
+    priorityReasons: priorityReasons.length > 0 ? priorityReasons : ['No priority signals detected'],
+    structured: req?.structured || {},
+    entities: {
+      features,
+      actors,
+      actions,
+      quality_attributes: qualityAttrs,
+      constraints,
+      priority_indicators: priorityIndicators,
+    },
+    explanation: req?.explanation || null,
+    semanticCorrection: req?.semantic_correction || null,
+    finalArbitration: req?.final_arbitration || null,
+    rawGroup: group,
+  };
+}
 
 /**
  * Shared state for NLP analysis results.
@@ -16,13 +107,22 @@ export function ResultsProvider({ children }) {
   // Store a new AI response
   const storeResults = useCallback((response, sourceType) => {
     try {
-      // The backend returns the NLP JSON as a string, so parse if needed
-      const parsed = typeof response === 'string' ? JSON.parse(response) : response;
+      const parsedResult = parseAndNormalizeResponse(response);
+      const parsed = parsedResult.payload;
+
+      console.log('[ResultsContext] Storing results:', {
+        type: typeof parsed,
+        keys: parsed && typeof parsed === 'object' ? Object.keys(parsed) : 'null',
+        hasClusters: !!parsed?.clusters,
+        hasRequirementGroups: !!parsed?.requirement_groups,
+        clusterCount: parsedResult.groups.length,
+      });
+
       setRawResponse(parsed);
       setSource(sourceType);
       setError(null);
     } catch (err) {
-      console.error('Failed to parse AI response:', err);
+      console.error('[ResultsContext] Failed to process AI response:', err);
       setError('Failed to parse AI response');
     }
   }, []);
@@ -33,35 +133,35 @@ export function ResultsProvider({ children }) {
     setError(null);
   }, []);
 
-  // Derive flat list of all requirements from requirement_groups
+  // ─── Derived: flat list of all requirements ───────────────────────────────
   const allRequirements = useMemo(() => {
-    if (!rawResponse?.requirement_groups) return [];
+    const groups = getResponseGroups(rawResponse);
+    if (groups.length === 0) return [];
+
     const reqs = [];
-    rawResponse.requirement_groups.forEach((group) => {
-      (group.requirements || []).forEach((req) => {
-        reqs.push({
-          id: group.group_id,
-          text: req.sentence,
-          type: req.requirement_type === 'functional' ? 'Functional' :
-                req.requirement_type === 'non-functional' ? 'Non-Functional' : 'Ambiguous',
-          priority: group.priority === 'HIGH' ? 'High' :
-                    group.priority === 'MEDIUM' ? 'Medium' :
-                    group.priority === 'LOW' ? 'Low' :
-                    group.priority === 'CRITICAL' ? 'Critical' : group.priority,
-          source: group.group_name,
-          confidence: req.confidence || 0,
-          priorityScore: req.priority_score || 0,
-          priorityReasons: req.priority_reasons || [],
-          structured: req.structured || {},
-          entities: req.entities || {},
-          rawGroup: group,
-        });
+    groups.forEach((group, groupIndex) => {
+      const requirements = group?.requirements || [];
+      if (requirements.length === 0) {
+        // Edge case: group has no requirements array — treat the group itself as a single requirement
+        const fallbackReq = normalizeRequirement(
+          { sentence: group?.cluster_summary || group?.summary || group?.cluster_name || 'Unknown requirement' },
+          group,
+          groupIndex
+        );
+        if (fallbackReq) reqs.push(fallbackReq);
+        return;
+      }
+
+      requirements.forEach((req) => {
+        const normalized = normalizeRequirement(req, group, groupIndex);
+        if (normalized) reqs.push(normalized);
       });
     });
+
     return reqs;
   }, [rawResponse]);
 
-  // Derive classification groups
+  // ─── Derived: classification groups ───────────────────────────────────────
   const classificationGroups = useMemo(() => {
     const groups = { Functional: [], 'Non-Functional': [], Ambiguous: [] };
     allRequirements.forEach((req) => {
@@ -72,49 +172,77 @@ export function ResultsProvider({ children }) {
     return groups;
   }, [allRequirements]);
 
-  // Derive clusters directly from requirement_groups
+  // ─── Derived: clusters for ClusteringPage ─────────────────────────────────
   const clusters = useMemo(() => {
-    if (!rawResponse?.requirement_groups) return [];
+    const groups = getResponseGroups(rawResponse);
+    if (groups.length === 0) return [];
+
     const palette = ['#6366f1', '#f59e0b', '#ef4444', '#10b981', '#06b6d4', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316', '#a855f7'];
-    return rawResponse.requirement_groups.map((group, i) => {
-      // Extract keywords from requirements' entities
+
+    return groups.map((group, i) => {
+      const groupId = group?.group_id || `REQ-${String(i + 1).padStart(3, '0')}`;
+      const groupName = group?.cluster_name || group?.group_name || `Cluster ${i + 1}`;
+
+      // Extract keywords from requirements' entities (handle both formats)
       const keywords = new Set();
-      (group.requirements || []).forEach((req) => {
-        (req.entities?.features || []).forEach((f) => keywords.add(f));
-        (req.entities?.priority_indicators || []).forEach((p) => keywords.add(p));
-        (req.entities?.actions || []).forEach((a) => keywords.add(a));
+      (group?.requirements || []).forEach((req) => {
+        // New format: entities is array of { text, label }
+        if (Array.isArray(req?.entities)) {
+          req.entities.forEach((e) => {
+            if (e?.text) keywords.add(e.text);
+          });
+        }
+        // Also check grouped entities
+        const grouped = req?.grouped || {};
+        Object.values(grouped).forEach((vals) => {
+          if (Array.isArray(vals)) vals.forEach((v) => keywords.add(v));
+        });
+        // Legacy format: entities is { features: [], actors: [], ... }
+        if (req?.entities && !Array.isArray(req.entities)) {
+          ['features', 'actors', 'actions', 'priority_indicators'].forEach((key) => {
+            (req.entities[key] || []).forEach((v) => keywords.add(v));
+          });
+        }
       });
+
       return {
-        id: group.group_id,
-        name: group.group_name,
+        id: groupId,
+        name: groupName,
         color: palette[i % palette.length],
         keywords: [...keywords].slice(0, 5),
-        summary: group.summary,
-        silhouetteScore: group.silhouette_score,
-        requirements: (group.requirements || []).map((req) => ({
-          id: group.group_id,
-          text: req.sentence,
+        summary: group?.cluster_summary || group?.summary || '',
+        silhouetteScore: group?.silhouette_score ?? null,
+        clusterPriority: group?.cluster_priority || group?.priority || 'LOW',
+        clusterExplanation: group?.cluster_explanation || '',
+        requirements: (group?.requirements || []).map((req) => ({
+          id: groupId,
+          text: req?.sentence || req?.text || 'No text',
+          confidence: req?.confidence ?? 0,
         })),
       };
     });
   }, [rawResponse]);
 
-  // Derive prioritized list (sorted by priority_score descending)
+  // ─── Derived: prioritized list (sorted by priority_score descending) ──────
   const prioritizedRequirements = useMemo(() => {
     return [...allRequirements].sort((a, b) => b.priorityScore - a.priorityScore);
   }, [allRequirements]);
 
-  // Derive summary stats
+  // ─── Derived: summary stats ───────────────────────────────────────────────
   const summaryStats = useMemo(() => {
     if (!rawResponse || allRequirements.length === 0) return null;
+
     const totalReqs = allRequirements.length;
-    const totalClusters = rawResponse.requirement_groups?.length || 0;
+    const parsedResult = parseAndNormalizeResponse(rawResponse);
+    const groups = parsedResult.groups;
+    const totalClusters = groups.length;
     const avgScore = totalReqs > 0
       ? (allRequirements.reduce((s, r) => s + r.priorityScore, 0) / totalReqs).toFixed(1)
       : '0';
     const funcCount = allRequirements.filter((r) => r.type === 'Functional').length;
     const nfCount = allRequirements.filter((r) => r.type === 'Non-Functional').length;
     const ambCount = allRequirements.filter((r) => r.type === 'Ambiguous').length;
+
     return {
       totalRequirements: totalReqs,
       totalClusters,
@@ -123,10 +251,11 @@ export function ResultsProvider({ children }) {
       nonFunctional: nfCount,
       ambiguous: ambCount,
       ambiguityRate: totalReqs > 0 ? ((ambCount / totalReqs) * 100).toFixed(0) : '0',
+      message: parsedResult.message,
     };
   }, [rawResponse, allRequirements]);
 
-  const hasResults = !!rawResponse && allRequirements.length > 0;
+  const hasResults = !!rawResponse && (allRequirements.length > 0 || getResponseGroups(rawResponse).length > 0);
 
   const value = {
     rawResponse,

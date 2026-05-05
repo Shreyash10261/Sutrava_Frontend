@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Sparkles, FileText, ArrowRight, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { parseAndNormalizeResponse } from '../../utils/resultsParser';
 
 /**
  * Modal panel for displaying AI/NLP analysis results inline.
@@ -11,17 +12,11 @@ export default function AIResponseModal({ isOpen, onClose, response, title = 'AI
 
   if (!response) return null;
 
-  // Parse the response if it's a string
-  let parsed;
-  try {
-    parsed = typeof response === 'string' ? JSON.parse(response) : response;
-  } catch {
-    parsed = null;
-  }
-
-  const totalReqs = parsed?.metadata?.total_requirements || 0;
-  const totalClusters = parsed?.metadata?.total_clusters || 0;
-  const groups = parsed?.requirement_groups || [];
+  const parsedResult = parseAndNormalizeResponse(response);
+  const parsed = parsedResult?.payload;
+  const totalReqs = parsedResult?.metadata?.totalRequirements || 0;
+  const totalClusters = parsedResult?.metadata?.totalClusters || 0;
+  const groups = parsedResult?.groups || [];
 
   return (
     <AnimatePresence>
@@ -80,7 +75,7 @@ export default function AIResponseModal({ isOpen, onClose, response, title = 'AI
             {/* Requirement groups preview */}
             <div className="px-6 pb-2 max-h-[300px] overflow-y-auto">
               <p className="text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>Requirement Groups</p>
-              {parsed ? (
+              {parsed && groups.length > 0 ? (
                 <div className="space-y-2">
                   {groups.slice(0, 5).map((group, idx) => (
                     <motion.div
@@ -93,18 +88,22 @@ export default function AIResponseModal({ isOpen, onClose, response, title = 'AI
                     >
                       <div className="flex items-center gap-2 mb-1">
                         <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded" style={{ background: '#eff6ff', color: '#2684FF' }}>
-                          {group.group_id}
+                          {group.group_id || group.cluster_id || `G-${idx + 1}`}
                         </span>
                         <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
-                          group.priority === 'HIGH' ? 'text-red-600 bg-red-50' :
-                          group.priority === 'MEDIUM' ? 'text-amber-600 bg-amber-50' :
+                          (group.priority || group.cluster_priority) === 'HIGH' ? 'text-red-600 bg-red-50' :
+                          (group.priority || group.cluster_priority) === 'MEDIUM' ? 'text-amber-600 bg-amber-50' :
                           'text-emerald-600 bg-emerald-50'
                         }`}>
-                          {group.priority}
+                          {group.priority || group.cluster_priority || 'LOW'}
                         </span>
                       </div>
-                      <p className="text-xs font-semibold mt-1" style={{ color: 'var(--text-primary)' }}>{group.group_name}</p>
-                      <p className="text-[11px] mt-0.5 line-clamp-2" style={{ color: 'var(--text-muted)' }}>{group.summary}</p>
+                      <p className="text-xs font-semibold mt-1" style={{ color: 'var(--text-primary)' }}>
+                        {group.group_name || group.cluster_name || `Cluster ${idx + 1}`}
+                      </p>
+                      <p className="text-[11px] mt-0.5 line-clamp-2" style={{ color: 'var(--text-muted)' }}>
+                        {group.summary || group.cluster_summary || parsedResult.message}
+                      </p>
                       <p className="text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>
                         {group.requirements?.length || 0} requirement{(group.requirements?.length || 0) !== 1 ? 's' : ''}
                       </p>
@@ -119,7 +118,9 @@ export default function AIResponseModal({ isOpen, onClose, response, title = 'AI
               ) : (
                 <div className="flex items-center gap-2 p-3 rounded-xl" style={{ background: '#fef2f2' }}>
                   <AlertTriangle size={14} className="text-red-400" />
-                  <p className="text-xs text-red-500">Failed to parse AI response</p>
+                  <p className="text-xs text-red-500">
+                    {parsed ? 'No requirement groups found in AI response' : 'Failed to parse AI response'}
+                  </p>
                 </div>
               )}
             </div>
